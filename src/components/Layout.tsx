@@ -15,6 +15,7 @@ export default function Layout() {
             Sản phẩm
           </NavLink>
           <NavLink to="/products/new">Thêm sản phẩm</NavLink>
+          <NavLink to="/suppliers">Nhà cung cấp</NavLink>
         </nav>
         <div className="account">
           <span className="muted">{user?.email}</span>

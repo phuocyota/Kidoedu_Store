@@ -86,6 +86,23 @@ export interface Product {
   variants?: ProductDetail[];
   createdAt: string;
 }
+export interface Supplier {
+  supplierId: number;
+  supplierName: string;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  note: string | null;
+  createdAt: string;
+}
+export interface SupplierPage {
+  data: Supplier[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
 export interface Paged<T> {
   data: T[];
   meta: { total: number; page: number; limit: number; last_page: number };
