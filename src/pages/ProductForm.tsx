@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { STATUS_NEW, STATUS_VISIBLE, api, type Category, type Unit } from '../api';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { STATUS_NEW, STATUS_VISIBLE, api, fileUrl, type Category, type Price, type Product, type Unit } from '../api';
 
 interface VariantRow {
   key: number;
+  /** id SKU đã có (khi sửa); undefined = SKU mới */
+  productDetailId?: number;
   name: string;
   unitId: string;
   price: string;
+  /** giá đang hiệu lực lúc tải — chỉ gửi giá mới khi khác (BE lưu lịch sử giá) */
+  originalPrice?: string;
   active: boolean;
 }
-interface ImageItem {
-  key: number;
-  file: File;
-  preview: string;
-}
+type ImageItem =
+  | { key: number; kind: 'old'; imageId: number; url: string }
+  | { key: number; kind: 'new'; file: File; url: string };
 
 let seq = 0;
 const newVariant = (unitId = ''): VariantRow => ({ key: ++seq, name: '', unitId, price: '', active: true });
@@ -36,11 +38,26 @@ function flattenCategories(list: Category[]) {
   return out;
 }
 
-export default function ProductCreate() {
+/** Giá base đang hiệu lực của một SKU. */
+function activeBasePrice(prices?: Price[]) {
+  const now = Date.now();
+  const active = (prices ?? [])
+    .filter((x) => x.priceType === 'base')
+    .filter((x) => new Date(x.startAt).getTime() <= now && (!x.endAt || new Date(x.endAt).getTime() > now))
+    .sort((a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime());
+  return active.length ? String(Number(active[0].price)) : '';
+}
+
+export default function ProductForm() {
+  const { id } = useParams();
+  const productId = id ? Number(id) : null;
+  const isEdit = productId != null;
   const navigate = useNavigate();
+
   const [categories, setCategories] = useState<Category[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(isEdit);
 
   const [name, setName] = useState('');
   const [categoryId, setCategoryId] = useState('');
@@ -48,26 +65,70 @@ export default function ProductCreate() {
   const [longDescription, setLongDescription] = useState('');
   const [origin, setOrigin] = useState('');
   const [visible, setVisible] = useState(true);
+  const [baseStatus, setBaseStatus] = useState(STATUS_NEW);
   const [images, setImages] = useState<ImageItem[]>([]);
   const [primary, setPrimary] = useState(0);
   const [variants, setVariants] = useState<VariantRow[]>([newVariant()]);
+  const [removedDetailIds, setRemovedDetailIds] = useState<number[]>([]);
 
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    Promise.all([api<Category[]>('/categories'), api<Unit[]>('/units')])
-      .then(([cats, us]) => {
+    Promise.all([
+      api<Category[]>('/categories'),
+      api<Unit[]>('/units'),
+      isEdit ? api<{ data: Product & Record<string, any> }>(`/products/${productId}`) : Promise.resolve(null),
+    ])
+      .then(([cats, us, res]) => {
         setCategories(cats);
-        const active = us.filter((u) => u.status === 1);
-        setUnits(active);
-        const def = active.find((u) => u.code === 'pcs') ?? active[0];
-        if (def) setVariants((vs) => vs.map((v) => (v.unitId ? v : { ...v, unitId: String(def.unitId) })));
+        const activeUnits = us.filter((u) => u.status === 1);
+        setUnits(activeUnits);
+        const def = activeUnits.find((u) => u.code === 'pcs') ?? activeUnits[0];
+        if (res) {
+          const p = res.data;
+          setName(p.productName ?? '');
+          setCategoryId(p.categoryId != null ? String(p.categoryId) : '');
+          setShortDescription(p.shortDescription ?? '');
+          setLongDescription(p.longDescription ?? '');
+          setOrigin(p.origin ?? '');
+          setVisible((p.status & STATUS_VISIBLE) !== 0);
+          setBaseStatus(p.status & ~STATUS_VISIBLE);
+          const imgs: ImageItem[] = (p.images ?? []).map((i: any) => ({
+            key: ++seq,
+            kind: 'old',
+            imageId: i.imageId,
+            url: fileUrl(i.imageUrl) ?? '',
+          }));
+          setImages(imgs);
+          setPrimary(Math.max(0, (p.images ?? []).findIndex((i: any) => i.isPrimary)));
+          const rows = (p.variants ?? [])
+            .filter((v: any) => !v.deletedAt)
+            .map((v: any) => {
+              const price = activeBasePrice(v.prices);
+              return {
+                key: ++seq,
+                productDetailId: v.productDetailId,
+                name: v.name ?? '',
+                unitId: v.unitId != null ? String(v.unitId) : def ? String(def.unitId) : '',
+                price,
+                originalPrice: price,
+                active: v.status === 1,
+              } satisfies VariantRow;
+            });
+          setVariants(rows.length ? rows : [newVariant(def ? String(def.unitId) : '')]);
+        } else if (def) {
+          setVariants((vs) => vs.map((v) => (v.unitId ? v : { ...v, unitId: String(def.unitId) })));
+        }
       })
-      .catch((e) => setLoadError(e instanceof Error ? e.message : 'Không tải được danh mục / đơn vị tính.'));
-  }, []);
+      .catch((e) => setLoadError(e instanceof Error ? e.message : 'Không tải được dữ liệu.'))
+      .finally(() => setLoading(false));
+  }, [isEdit, productId]);
 
-  useEffect(() => () => images.forEach((i) => URL.revokeObjectURL(i.preview)), [images]);
+  useEffect(
+    () => () => images.forEach((i) => i.kind === 'new' && URL.revokeObjectURL(i.url)),
+    [], // chỉ dọn khi rời trang
+  );
 
   const categoryOptions = useMemo(() => flattenCategories(categories), [categories]);
   const defaultUnit = units.find((u) => u.code === 'pcs') ?? units[0];
@@ -76,24 +137,30 @@ export default function ProductCreate() {
     if (!list) return;
     const added = [...list]
       .filter((f) => f.type.startsWith('image/'))
-      .map((file) => ({ key: ++seq, file, preview: URL.createObjectURL(file) }));
+      .map((file) => ({ key: ++seq, kind: 'new' as const, file, url: URL.createObjectURL(file) }));
     setImages((prev) => [...prev, ...added]);
   }
   function removeImage(idx: number) {
     setImages((prev) => {
-      URL.revokeObjectURL(prev[idx].preview);
+      const it = prev[idx];
+      if (it.kind === 'new') URL.revokeObjectURL(it.url);
       return prev.filter((_, i) => i !== idx);
     });
     setPrimary((p) => (idx === p ? 0 : idx < p ? p - 1 : p));
   }
   const updateVariant = (key: number, patch: Partial<VariantRow>) =>
     setVariants((vs) => vs.map((v) => (v.key === key ? { ...v, ...patch } : v)));
+  function removeVariant(v: VariantRow) {
+    if (v.productDetailId) setRemovedDetailIds((ids) => [...ids, v.productDetailId!]);
+    setVariants((vs) => vs.filter((x) => x.key !== v.key));
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     if (!name.trim()) return setError('Nhập tên sản phẩm.');
     if (!categoryId) return setError('Chọn danh mục.');
+    if (!variants.length) return setError('Cần ít nhất một phân loại.');
     for (const [i, v] of variants.entries()) {
       const price = Number(v.price);
       if (v.price === '' || !Number.isFinite(price) || price < 0) return setError(`Giá của phân loại #${i + 1} không hợp lệ.`);
@@ -103,47 +170,81 @@ export default function ProductCreate() {
     const form = new FormData();
     form.append('productName', name.trim());
     form.append('categoryId', categoryId);
-    if (shortDescription.trim()) form.append('shortDescription', shortDescription.trim());
-    if (longDescription.trim()) form.append('longDescription', longDescription.trim());
-    if (origin.trim()) form.append('origin', origin.trim());
-    form.append('status', String(STATUS_NEW | (visible ? STATUS_VISIBLE : 0)));
-    form.append('primaryImageIndex', String(primary));
-    images.forEach((img) => form.append('newImages', img.file));
+    form.append('shortDescription', shortDescription.trim());
+    form.append('longDescription', longDescription.trim());
+    form.append('origin', origin.trim());
+    form.append('status', String((isEdit ? baseStatus : STATUS_NEW) | (visible ? STATUS_VISIBLE : 0)));
+    const newFiles = images.filter((i): i is Extract<ImageItem, { kind: 'new' }> => i.kind === 'new');
+    newFiles.forEach((img) => form.append('newImages', img.file));
     form.append(
       'variants',
       JSON.stringify(
         variants.map((v) => ({
+          ...(v.productDetailId ? { productDetailId: v.productDetailId } : {}),
           name: v.name.trim() || 'Mặc định',
           unitId: v.unitId ? Number(v.unitId) : undefined,
           status: v.active ? 1 : 0,
-          prices: [{ price: Number(v.price), priceType: 'base' }],
+          ...(!v.productDetailId || v.price !== v.originalPrice
+            ? { prices: [{ price: Number(v.price), priceType: 'base' }] }
+            : {}),
         })),
       ),
     );
+    if (isEdit) {
+      // Ảnh giữ lại + ảnh mới; ảnh cũ không có trong danh sách sẽ bị xoá.
+      form.append(
+        'imageManifest',
+        JSON.stringify(
+          images.map((img, i) =>
+            img.kind === 'old'
+              ? { imageId: img.imageId, isPrimary: i === primary }
+              : { newImageIndex: newFiles.indexOf(img), isPrimary: i === primary },
+          ),
+        ),
+      );
+    } else {
+      form.append('primaryImageIndex', String(primary));
+    }
 
     setSaving(true);
     try {
-      await api('/products', { method: 'POST', body: form });
-      navigate('/products', { replace: true });
+      if (isEdit) {
+        await api(`/products/${productId}`, { method: 'PUT', body: form });
+        for (const detailId of removedDetailIds)
+          await api(`/products/${productId}/variants/${detailId}`, { method: 'DELETE' });
+      } else {
+        await api('/products', { method: 'POST', body: form });
+      }
+      navigate('/products', { replace: true, state: { notice: isEdit ? `Đã lưu "${name.trim()}".` : `Đã thêm "${name.trim()}".` } });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lưu sản phẩm thất bại.');
       setSaving(false);
     }
   }
 
+  if (loading) return <div className="empty">Đang tải…</div>;
+  if (isEdit && loadError && !name)
+    return (
+      <section>
+        <div className="alert alert-error">{loadError}</div>
+        <Link to="/products">← Danh sách</Link>
+      </section>
+    );
+
   return (
     <section>
       <div className="page-head">
         <div>
-          <h1>Thêm sản phẩm</h1>
-          <p className="muted">Sản phẩm mới sẽ hiện trên kidoedu.vn nếu bật "Hiển thị trên web".</p>
+          <h1>{isEdit ? 'Sửa sản phẩm' : 'Thêm sản phẩm'}</h1>
+          <p className="muted">
+            {isEdit ? name : 'Sản phẩm mới sẽ hiện trên kidoedu.vn nếu bật "Hiển thị trên web".'}
+          </p>
         </div>
         <Link to="/products" className="btn btn-ghost">
           ← Danh sách
         </Link>
       </div>
       {loadError && <div className="alert alert-error">{loadError}</div>}
-
       <form className="form-grid" onSubmit={submit}>
         <div className="card">
           <h2>Thông tin chung</h2>
@@ -188,7 +289,7 @@ export default function ProductCreate() {
           <div className="images">
             {images.map((img, i) => (
               <div key={img.key} className={`image-tile ${i === primary ? 'is-primary' : ''}`}>
-                <img src={img.preview} alt="" onClick={() => setPrimary(i)} />
+                <img src={img.url} alt="" onClick={() => setPrimary(i)} />
                 {i === primary && <span className="image-badge">Đại diện</span>}
                 <button type="button" className="image-remove" onClick={() => removeImage(i)} aria-label="Bỏ ảnh">
                   ×
@@ -216,7 +317,10 @@ export default function ProductCreate() {
               + Thêm phân loại
             </button>
           </div>
-          <p className="muted small">Mỗi phân loại là một SKU bán riêng (vd: 128GB / 256GB). Chỉ một loại thì để trống tên.</p>
+          <p className="muted small">
+            Mỗi phân loại là một SKU bán riêng (vd: 128GB / 256GB). Chỉ một loại thì để trống tên.
+            {isEdit && ' Không đổi được đơn vị tính của phân loại đã có đơn hàng/kho; bỏ phân loại đã bán thì nó chỉ bị ẩn.'}
+          </p>
           <table className="table variants">
             <thead>
               <tr>
@@ -265,7 +369,7 @@ export default function ProductCreate() {
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
-                        onClick={() => setVariants((vs) => vs.filter((x) => x.key !== v.key))}
+                        onClick={() => removeVariant(v)}
                       >
                         Bỏ
                       </button>

@@ -3,7 +3,7 @@ import { RequireAuth } from './auth';
 import Layout from './components/Layout';
 import Login from './pages/Login';
 import ProductList from './pages/ProductList';
-import ProductCreate from './pages/ProductCreate';
+import ProductForm from './pages/ProductForm';
 
 export default function App() {
   return (
@@ -18,7 +18,8 @@ export default function App() {
       >
         <Route path="/" element={<Navigate to="/products" replace />} />
         <Route path="/products" element={<ProductList />} />
-        <Route path="/products/new" element={<ProductCreate />} />
+        <Route path="/products/new" element={<ProductForm />} />
+        <Route path="/products/:id/edit" element={<ProductForm />} />
       </Route>
       <Route path="*" element={<Navigate to="/products" replace />} />
     </Routes>

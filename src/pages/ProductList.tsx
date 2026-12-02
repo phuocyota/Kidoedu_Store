@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { STATUS_VISIBLE, STOREFRONT_URL, api, fileUrl, type Paged, type Product } from '../api';
 import { currentPrice, formatDate, formatVnd } from '../format';
 
@@ -13,7 +13,8 @@ export default function ProductList() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const location = useLocation();
+  const [notice, setNotice] = useState<string | null>((location.state as { notice?: string } | null)?.notice ?? null);
   const [deleting, setDeleting] = useState<number | null>(null);
 
   const load = useCallback(async () => {
@@ -141,6 +142,9 @@ export default function ProductList() {
                     </td>
                     <td>{formatDate(p.createdAt)}</td>
                     <td className="actions">
+                      <Link to={`/products/${p.productId}/edit`} className="btn btn-sm">
+                        Sửa
+                      </Link>{' '}
                       <button className="btn btn-danger btn-sm" disabled={deleting === p.productId} onClick={() => remove(p)}>
                         {deleting === p.productId ? 'Đang xoá…' : 'Xoá'}
                       </button>
