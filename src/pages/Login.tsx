@@ -6,7 +6,7 @@ export default function Login() {
   const { user, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [email, setEmail] = useState('');
+  const [login_, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -19,7 +19,7 @@ export default function Login() {
     setError(null);
     setBusy(true);
     try {
-      await login(email.trim(), password);
+      await login(login_.trim(), password);
       navigate(from, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Đăng nhập thất bại.');
@@ -37,8 +37,16 @@ export default function Login() {
         </div>
         <h1>Đăng nhập chủ cửa hàng</h1>
         <label className="field">
-          <span>Email</span>
-          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <span>Email hoặc tên đăng nhập</span>
+          <input
+            type="text"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            value={login_}
+            onChange={(e) => setLogin(e.target.value)}
+          />
         </label>
         <label className="field">
           <span>Mật khẩu</span>

@@ -42,7 +42,8 @@ function accessError(claims: Claims): string | null {
 
 interface AuthValue {
   user: Claims | null;
-  login: (email: string, password: string) => Promise<void>;
+  /** login: email hoặc tên đăng nhập (BE tự nhận biết theo dấu @) */
+  login: (login: string, password: string) => Promise<void>;
   logout: () => void;
 }
 const AuthContext = createContext<AuthValue | null>(null);
@@ -62,15 +63,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => setUnauthorizedHandler(logout), [logout]);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (identifier: string, password: string) => {
     let res: { access_token: string };
     try {
       res = await api<{ access_token: string }>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: identifier, password }),
       });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) throw new Error('Sai email hoặc mật khẩu.');
+      if (e instanceof ApiError && e.status === 401) throw new Error('Sai tài khoản hoặc mật khẩu.');
       throw e;
     }
     const claims = decode(res.access_token);
