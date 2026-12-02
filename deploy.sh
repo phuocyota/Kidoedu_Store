@@ -1,19 +1,42 @@
 #!/usr/bin/env bash
-# Build trên máy local rồi đẩy bản build lên VPS (store.kidoedu.edu.vn).
-#   SERVER=user@host bash deploy.sh      # build + upload (SERVER bắt buộc)
+# Deploy store.kidoedu.edu.vn — chạy TRÊN VPS, trong thư mục source (git clone):
+#   cd /var/www/kidoedu-store/source && bash deploy.sh
+# Các bước: git pull → npm ci (khi lockfile đổi) → build (đọc .env) → copy sang releases/<thời gian>
+#           → trỏ symlink /var/www/kidoedu-store/dist (nginx root) sang bản mới. Giữ 5 bản để quay lại.
+# Quay lại bản cũ: ln -sfn releases/<bản> /var/www/kidoedu-store/dist
 set -Eeuo pipefail
-SERVER="${SERVER:?Đặt SERVER=user@host (máy chủ VPS) trước khi chạy}"
-REMOTE_DIR="/var/www/kidoedu-store"
 
-cd "$(dirname "$0")"
-echo "==> Build"
-npm ci --no-audit --no-fund
+cd "$(dirname "$(readlink -f "$0")")"
+BASE="$(dirname "$(pwd)")"          # /var/www/kidoedu-store
+RELEASES="$BASE/releases"
+KEEP=5
+
+log() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
+die() { printf '\033[1;31m[x] %s\033[0m\n' "$*"; exit 1; }
+trap 'die "Lỗi ở dòng $LINENO — site vẫn chạy bản cũ."' ERR
+
+[[ -f .env ]] || die "Thiếu .env (copy từ .env.example rồi sửa)."
+
+log "Git pull"
+OLD="$(git rev-parse HEAD)"
+git pull --ff-only --quiet
+NEW="$(git rev-parse HEAD)"
+git log --oneline -1
+
+if [[ ! -d node_modules ]] || ! git diff --quiet "$OLD" "$NEW" -- package-lock.json; then
+  log "npm ci"
+  npm ci --no-audit --no-fund
+fi
+
+log "Build"
 npm run build
+[[ -f dist/index.html ]] || die "Build không tạo dist/index.html"
 
-echo "==> Upload → $SERVER:$REMOTE_DIR"
-ssh "$SERVER" "mkdir -p $REMOTE_DIR/releases"
 REL="$(date +%Y%m%d_%H%M%S)"
-rsync -az --delete dist/ "$SERVER:$REMOTE_DIR/releases/$REL/"
-# Đổi symlink dist → bản mới (nginx root = $REMOTE_DIR/dist); giữ 5 bản gần nhất để quay lại.
-ssh "$SERVER" "cd $REMOTE_DIR && ln -sfn releases/$REL dist && ls -1dt releases/* | tail -n +6 | xargs -r rm -rf"
-echo "✅ Đã deploy bản $REL — https://store.kidoedu.edu.vn"
+log "Phát hành $RELEASES/$REL"
+mkdir -p "$RELEASES/$REL"
+cp -a dist/. "$RELEASES/$REL/"
+ln -sfn "releases/$REL" "$BASE/dist"
+ls -1dt "$RELEASES"/* | tail -n +$((KEEP + 1)) | xargs -r rm -rf
+
+printf '\n\033[1;32m✅ Đã deploy %s (%s) — https://store.kidoedu.edu.vn\033[0m\n' "$REL" "$(git log --oneline -1)"
