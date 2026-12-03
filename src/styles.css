@@ -112,8 +112,20 @@ input[type='checkbox'] { width: auto; }
   position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%;
   border: 0; background: rgba(0, 0, 0, 0.55); color: #fff; cursor: pointer; line-height: 1;
 }
-.image-add { display: grid; place-items: center; border-style: dashed; color: var(--muted); cursor: pointer; }
-.image-add:hover { border-color: var(--primary); color: var(--primary); }
+.image-add {
+  display: grid; place-items: center; padding: 8px; text-align: center; font-size: 13px;
+  border-style: dashed; color: var(--muted); cursor: pointer;
+}
+.image-add input {
+  position: absolute; width: 1px; height: 1px; padding: 0; border: 0; clip-path: inset(50%);
+}
+.image-add:hover, .image-add:focus-within, .images.is-dragging .image-add {
+  border-color: var(--primary); color: var(--primary);
+}
+.image-add:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.images.is-dragging { outline: 2px dashed var(--primary); outline-offset: 3px; border-radius: 10px; }
+.images.is-dragging, .images.is-dragging .image-add { background: #e8f0fe; }
+.image-feedback p { margin: 10px 0 0; color: var(--danger); }
 
 .supplier-form { margin-bottom: 16px; }
 .supplier-form .field { margin-bottom: 0; }

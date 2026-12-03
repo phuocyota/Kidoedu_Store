@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { STATUS_NEW, STATUS_VISIBLE, api, fileUrl, type Category, type Price, type Product, type Unit } from '../api';
 
@@ -19,6 +19,8 @@ type ImageItem =
 
 let seq = 0;
 const newVariant = (unitId = ''): VariantRow => ({ key: ++seq, name: '', unitId, price: '', active: true });
+const imageTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const imagePickerHint = 'Kéo thả ảnh hoặc bấm để chọn';
 
 /** Danh mục dạng cây → danh sách phẳng có thụt lề. */
 function flattenCategories(list: Category[]) {
@@ -67,6 +69,9 @@ export default function ProductForm() {
   const [visible, setVisible] = useState(true);
   const [baseStatus, setBaseStatus] = useState(STATUS_NEW);
   const [images, setImages] = useState<ImageItem[]>([]);
+  const [skippedImages, setSkippedImages] = useState(0);
+  const [isDraggingImages, setIsDraggingImages] = useState(false);
+  const imageDragDepth = useRef(0);
   const [primary, setPrimary] = useState(0);
   const [variants, setVariants] = useState<VariantRow[]>([newVariant()]);
   const [removedDetailIds, setRemovedDetailIds] = useState<number[]>([]);
@@ -134,12 +139,31 @@ export default function ProductForm() {
   const defaultUnit = units.find((u) => u.code === 'pcs') ?? units[0];
 
   function addFiles(list: FileList | null) {
-    if (!list) return;
+    if (!list?.length) return;
     const added = [...list]
-      .filter((f) => f.type.startsWith('image/'))
+      .filter((file) => imageTypes.includes(file.type))
       .map((file) => ({ key: ++seq, kind: 'new' as const, file, url: URL.createObjectURL(file) }));
-    setImages((prev) => [...prev, ...added]);
+    setSkippedImages(list.length - added.length);
+    if (added.length) setImages((prev) => [...prev, ...added]);
   }
+
+  function handleImageDragEnter(e: DragEvent<HTMLDivElement>) {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    if (++imageDragDepth.current === 1) setIsDraggingImages(true);
+  }
+
+  function handleImageDragLeave() {
+    if (imageDragDepth.current > 0 && --imageDragDepth.current === 0) setIsDraggingImages(false);
+  }
+
+  function handleImageDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    imageDragDepth.current = 0;
+    setIsDraggingImages(false);
+    addFiles(e.dataTransfer.files);
+  }
+
   function removeImage(idx: number) {
     setImages((prev) => {
       const it = prev[idx];
@@ -286,7 +310,13 @@ export default function ProductForm() {
         <div className="card">
           <h2>Ảnh</h2>
           <p className="muted small">Bấm vào ảnh để chọn làm ảnh đại diện.</p>
-          <div className="images">
+          <div
+            className={`images${isDraggingImages ? ' is-dragging' : ''}`}
+            onDragEnter={handleImageDragEnter}
+            onDragLeave={handleImageDragLeave}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={handleImageDrop}
+          >
             {images.map((img, i) => (
               <div key={img.key} className={`image-tile ${i === primary ? 'is-primary' : ''}`}>
                 <img src={img.url} alt="" onClick={() => setPrimary(i)} />
@@ -297,12 +327,21 @@ export default function ProductForm() {
               </div>
             ))}
             <label className="image-add">
-              <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden onChange={(e) => {
-                addFiles(e.target.files);
-                e.target.value = '';
-              }} />
-              <span>+ Thêm ảnh</span>
+              <input
+                type="file"
+                accept={imageTypes.join(',')}
+                multiple
+                aria-label={imagePickerHint}
+                onChange={(e) => {
+                  addFiles(e.currentTarget.files);
+                  e.currentTarget.value = '';
+                }}
+              />
+              <span>{isDraggingImages ? 'Thả ảnh vào đây' : imagePickerHint}</span>
             </label>
+          </div>
+          <div className="image-feedback small" role="status">
+            {skippedImages > 0 && <p>Đã bỏ qua {skippedImages} file không phải ảnh</p>}
           </div>
         </div>
 
