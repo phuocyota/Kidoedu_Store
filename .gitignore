@@ -8,3 +8,7 @@ dist.old
 *.md
 .DS_Store
 tsconfig.tsbuildinfo
+
+# pnpm trên server (sinh từ package-lock.json khi deploy)
+pnpm-lock.yaml
+pnpm-workspace.yaml

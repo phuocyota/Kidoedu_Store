@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy store.kidoedu.edu.vn — chạy TRÊN VPS, trong thư mục repo (nginx root = <repo>/dist):
 #   cd /var/www/kidoedu-store && bash deploy.sh
-# Các bước: git pull → npm ci (khi lockfile đổi) → build ra thư mục tạm (đọc .env) → đổi tên thành dist.
+# Các bước: git pull → pnpm install (khi lockfile đổi) → build ra thư mục tạm (đọc .env) → đổi tên thành dist.
 # Build lỗi thì dist cũ vẫn chạy. Bản trước giữ ở dist.old; quay lại: rm -rf dist && mv dist.old dist
 set -Eeuo pipefail
 
@@ -19,8 +19,9 @@ NEW="$(git rev-parse HEAD)"
 git log --oneline -1
 
 if [[ ! -d node_modules ]] || ! git diff --quiet "$OLD" "$NEW" -- package-lock.json; then
-  log "npm ci"
-  npm ci --no-audit --no-fund
+  log "pnpm install"
+  # Cài bằng pnpm (store dùng chung, tiết kiệm dung lượng); package-lock.json vẫn là nguồn chuẩn
+  pnpm import && pnpm install --frozen-lockfile --allow-build=esbuild --allow-build=canvas --config.strict-dep-builds=false
 fi
 
 log "Build"
