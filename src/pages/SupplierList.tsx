@@ -12,7 +12,7 @@ function message(e: unknown, fallback: string) {
   return e instanceof Error ? e.message : fallback;
 }
 
-/** Nhà cung cấp của cửa hàng (BE chỉ trả nhà cung cấp do tài khoản này tạo). */
+/** BE chỉ trả nhà cung cấp thuộc cửa hàng của tài khoản hiện tại. */
 export default function SupplierList() {
   const [items, setItems] = useState<Supplier[]>([]);
   const [total, setTotal] = useState(0);
@@ -26,7 +26,7 @@ export default function SupplierList() {
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);

@@ -87,8 +87,9 @@ export interface Product {
   createdAt: string;
 }
 export interface Supplier {
-  supplierId: number;
+  supplierId: string;
   supplierName: string;
+  storeId?: number | null;
   phone: string | null;
   email: string | null;
   address: string | null;
